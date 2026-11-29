@@ -32,5 +32,5 @@ class Uploader:
 
 
 if __name__ == "__main__":
-    # manual test: uv run python src/ingestion/uploader.py
+    # manual test, run: uv run python src/ingestion/uploader.py
     print(Uploader().upload_new("data/raw/nba_stats", "nba_stats"))
