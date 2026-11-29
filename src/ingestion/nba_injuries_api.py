@@ -1,12 +1,14 @@
 """Official NBA injury report client (via the nbainjuries package).
 
-Runs locally and needs Java installed (the package reads the report PDFs with tabula-py).
-Saves raw JSON for upload to the bronze UC Volume.
+Runs as a Databricks job (resources/ingestion_jobs.yml), or locally for testing (needs Java).
+Saves raw JSON to the bronze UC volume.
 """
 
+import argparse
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from nbainjuries import injury
 
@@ -18,12 +20,21 @@ class NbaInjuriesApi:
         self.output_dir = Path(output_dir)
 
     def get_report(self, report_time: datetime) -> list[dict]:
-        """The injury report snapshot published at `report_time` (US Eastern time).
-
-        TODO: check the function name and return type against the nbainjuries README.
-        """
+        """The injury report snapshot published at `report_time` (US Eastern time)."""
         data = injury.get_reportdata(report_time)
         return json.loads(data) if isinstance(data, str) else data
+
+    def get_latest_report(self, max_steps: int = 8) -> tuple[datetime, list[dict]]:
+        """The most recent report: step back from now in 15-minute slots until one exists."""
+        now_et = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        slot = now_et.replace(minute=now_et.minute // 15 * 15, second=0, microsecond=0)
+        for _ in range(max_steps):
+            try:
+                return slot, self.get_report(slot)
+            except Exception as exc:
+                print(f"No report at {slot:%Y-%m-%d %H:%M} ET ({exc})")
+                slot -= timedelta(minutes=15)
+        raise RuntimeError(f"No injury report found in the last {max_steps * 15} minutes")
 
     def save_raw(self, data: list[dict], name: str) -> Path:
         """Save raw JSON as <output_dir>/<name>_<UTC timestamp>.json."""
@@ -35,8 +46,13 @@ class NbaInjuriesApi:
 
 
 if __name__ == "__main__":
-    # manual test: uv run python src/ingestion/nba_injuries_api.py
-    api = NbaInjuriesApi()
-    report = api.get_report(datetime(2026, 11, 26, 17, 30))  # pick a recent report time
-    print(f"{len(report)} rows")
+    # Job: --output-dir /Volumes/<catalog>/bronze/raw/nba_injuries
+    # Local test: uv run python src/ingestion/nba_injuries_api.py
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output-dir", default="data/raw/nba_injuries")
+    args = parser.parse_args()
+
+    api = NbaInjuriesApi(output_dir=args.output_dir)
+    report_time, report = api.get_latest_report()
+    print(f"Report {report_time:%Y-%m-%d %H:%M} ET: {len(report)} rows")
     print(api.save_raw(report, "injury_report"))
