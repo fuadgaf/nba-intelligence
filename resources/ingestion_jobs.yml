@@ -1,0 +1,57 @@
+# Ingestion jobs that run on Databricks serverless. Each writes raw JSON to the bronze volume.
+# NBA stats are not here: NBA.com blocks Databricks, so they're pulled by src/ingestion/run_local.py.
+# In the dev target, schedules are paused automatically (mode: development).
+
+variables:
+  espn_league_id:
+    description: My ESPN fantasy league ID (not secret).
+    default: 51273466
+  espn_year:
+    description: ESPN season year (the 2026-27 season is 2027).
+    default: 2027
+
+resources:
+  jobs:
+    nba_injuries_ingest:
+      name: nba_injuries_ingest
+      schedule:
+        # Every 3 hours from 9am to 9pm ET, when reports are published
+        quartz_cron_expression: "0 0 9-21/3 * * ?"
+        timezone_id: America/New_York
+      tasks:
+        - task_key: pull_injury_report
+          environment_key: ingestion
+          spark_python_task:
+            python_file: ../src/ingestion/nba_injuries_api.py
+            parameters:
+              - --output-dir
+              - /Volumes/${var.catalog}/bronze/raw/nba_injuries
+      environments:
+        - environment_key: ingestion
+          spec:
+            environment_version: "4"
+            dependencies:
+              - nbainjuries
+
+    espn_league_ingest:
+      name: espn_league_ingest
+      schedule:
+        # Daily at 8am ET
+        quartz_cron_expression: "0 0 8 * * ?"
+        timezone_id: America/New_York
+      tasks:
+        - task_key: pull_espn_league
+          environment_key: ingestion
+          spark_python_task:
+            python_file: ../src/ingestion/espn_league_api.py
+            parameters:
+              - --league-id
+              - "${var.espn_league_id}"
+              - --year
+              - "${var.espn_year}"
+              - --output-dir
+              - /Volumes/${var.catalog}/bronze/raw/espn_league
+      environments:
+        - environment_key: ingestion
+          spec:
+            environment_version: "4"

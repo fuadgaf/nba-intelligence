@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from nba_api.stats.endpoints import playergamelog
+from nba_api.stats.endpoints import leaguegamelog, playergamelog
 
 
 class NbaDataApi:
@@ -45,6 +45,12 @@ class NbaDataApi:
     def get_player_game_log(self, player_id: int, season: str = "2026-27") -> dict:
         """One player's game log for a season."""
         return self._call(playergamelog.PlayerGameLog, player_id=player_id, season=season)
+
+    def get_league_game_log(self, season: str = "2026-27") -> dict:
+        """Every player's box score line for every game this season, in one call."""
+        return self._call(
+            leaguegamelog.LeagueGameLog, season=season, player_or_team_abbreviation="P"
+        )
 
     def save_raw(self, data: dict, name: str) -> Path:
         """Save raw JSON as <output_dir>/<name>_<UTC timestamp>.json."""
